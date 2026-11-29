@@ -22,5 +22,5 @@
     "lib": ["DOM", "ES2022", "ESNext"],
     "types": ["dom-screen-wake-lock"]
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts", "vitest.config.ts"]
 }
