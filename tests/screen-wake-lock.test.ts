@@ -1,5 +1,5 @@
+import { ScreenWakeLock } from "commands/wake-lock";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ScreenWakeLock } from "../src/commands/wake-lock";
 
 function installWakeLockApi(request: ReturnType<typeof vi.fn>) {
   Object.defineProperty(navigator, "wakeLock", {

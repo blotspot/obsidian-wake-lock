@@ -1,7 +1,7 @@
+import { ActiveEditorViewStrategy, EditorTypingStrategy, FrontmatterStrategy, SimpleStrategy } from "commands/lock-strategy";
+import type { ScreenWakeLock } from "commands/wake-lock";
 import type { MarkdownView, Plugin } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ActiveEditorViewStrategy, EditorTypingStrategy, FrontmatterStrategy, SimpleStrategy } from "../src/commands/lock-strategy";
-import type { ScreenWakeLock } from "../src/commands/wake-lock";
 
 function createEnvironment() {
   const handlers = new Map<string, () => void>();
