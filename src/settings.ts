@@ -10,25 +10,23 @@ interface SettingsEventMap {
   rememberOnStartUp: CustomEvent<WakeLockPluginSettingsData>;
 }
 
-interface SettingsEventTarget extends EventTarget {
+class SettingsEventTarget extends EventTarget {
   addEventListener<K extends keyof SettingsEventMap>(
     type: K,
     listener: (ev: SettingsEventMap[K]) => void,
     options?: boolean | AddEventListenerOptions
   ): void;
+
   addEventListener(
     type: string,
     callback: EventListenerOrEventListenerObject | null,
     options?: EventListenerOptions | boolean
-  ): void;
+  ) {
+    super.addEventListener(type, callback, options);
+  }
 }
 
-const TypedEventTarget = EventTarget as {
-  new(): SettingsEventTarget;
-  prototype: SettingsEventTarget;
-};
-
-export class WakeLockPluginSettings extends TypedEventTarget {
+export class WakeLockPluginSettings extends SettingsEventTarget {
   private context: Plugin;
   private data!: WakeLockPluginSettingsData;
 

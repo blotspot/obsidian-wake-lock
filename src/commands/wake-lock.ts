@@ -6,25 +6,23 @@ interface WakeLockEventMap {
   error: Event;
 }
 
-interface WakeLockEventTarget extends EventTarget {
+class WakeLockEventTarget extends EventTarget {
   addEventListener<K extends keyof WakeLockEventMap>(
     type: K,
     listener: (ev: WakeLockEventMap[K]) => void,
     options?: boolean | AddEventListenerOptions
   ): void;
+
   addEventListener(
     type: string,
     callback: EventListenerOrEventListenerObject | null,
     options?: EventListenerOptions | boolean
-  ): void;
+  ) {
+    super.addEventListener(type, callback, options);
+  }
 }
 
-const TypedEventTarget = EventTarget as {
-  new(): WakeLockEventTarget;
-  prototype: WakeLockEventTarget;
-};
-
-export class ScreenWakeLock extends TypedEventTarget {
+export class ScreenWakeLock extends WakeLockEventTarget {
   private sentinel: WakeLockSentinel | null = null;
 
   public get active() {

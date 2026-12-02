@@ -1,29 +1,27 @@
 import { setIcon } from "obsidian";
 import { APP_DISPLAY_NAME } from "utils/constants";
 
-interface WakeLockEventMap {
+interface StatusBarEventMap {
   click: Event;
 }
 
-interface WakeLockEventTarget extends EventTarget {
-  addEventListener<K extends keyof WakeLockEventMap>(
+class StatusBarEventTarget extends EventTarget {
+  addEventListener<K extends keyof StatusBarEventMap>(
     type: K,
-    listener: (ev: WakeLockEventMap[K]) => void,
+    listener: (ev: StatusBarEventMap[K]) => void,
     options?: boolean | AddEventListenerOptions
   ): void;
+
   addEventListener(
     type: string,
     callback: EventListenerOrEventListenerObject | null,
     options?: EventListenerOptions | boolean
-  ): void;
+  ) {
+    super.addEventListener(type, callback, options);
+  }
 }
 
-const TypedEventTarget = EventTarget as {
-  new(): WakeLockEventTarget;
-  prototype: WakeLockEventTarget;
-};
-
-export class WakeLockStatusBarItem extends TypedEventTarget {
+export class WakeLockStatusBarItem extends StatusBarEventTarget {
   private el: HTMLElement;
 
   constructor(statusBarEl: HTMLElement) {
