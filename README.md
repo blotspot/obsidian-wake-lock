@@ -36,7 +36,7 @@ You can toggle the functionality through:
 ### Activation Strategies
 
 - **Always On**: Keeps the screen awake as long as Obsidian is open.
-- **Frontmatter**: Use `cook-mode: true` in the frontmatter definition to keep the screen awake while the file is active.
+- **Frontmatter**: Use `cook-mode: true` in the frontmatter definition to keep the screen awake while the file is active. The lock is released when you switch to a note without it, another view such as the graph, or a sidebar, and comes back when you return to a `cook-mode` note.
 - **Editor Focus**: Activates only when the editor is in focus.
 - **Editor Typing**: Activates after five seconds of inactivity (while in the editor).
 

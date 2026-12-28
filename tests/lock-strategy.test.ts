@@ -1,7 +1,8 @@
 import { ActiveEditorViewStrategy, EditorTypingStrategy, FrontmatterStrategy, SimpleStrategy } from "commands/lock-strategy";
-import type { ScreenWakeLock } from "commands/wake-lock";
+import { ScreenWakeLock } from "commands/wake-lock";
 import type { MarkdownView, Plugin } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createSentinel, installWakeLockApi } from "./mocks/wake-lock";
 
 function createEnvironment() {
   const handlers = new Map<string, () => void>();
@@ -79,6 +80,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  Reflect.deleteProperty(navigator, "wakeLock");
 });
 
 describe("lock strategies", () => {
@@ -122,6 +124,43 @@ describe("lock strategies", () => {
     expect(environment.wakeLock.request).not.toHaveBeenCalled();
   });
 
+  it("requests a frontmatter lock when switching to a cook-mode note", async () => {
+    const environment = createEnvironment();
+    environment.setActiveView(true);
+    const strategy = new FrontmatterStrategy(environment.plugin, environment.wakeLock);
+    strategy.enable();
+    await vi.advanceTimersByTimeAsync(100);
+
+    environment.setFrontmatter({ "cook-mode": true });
+    environment.emitWorkspace("active-leaf-change");
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(environment.wakeLock.request).toHaveBeenCalledOnce();
+  });
+
+  it("releases a frontmatter lock when leaving a cook-mode note and stops watching once disabled", async () => {
+    const environment = createEnvironment();
+    environment.setActiveView(true);
+    environment.setFrontmatter({ "cook-mode": true });
+    const strategy = new FrontmatterStrategy(environment.plugin, environment.wakeLock);
+    strategy.enable();
+    await vi.advanceTimersByTimeAsync(100);
+
+    environment.setFrontmatter(undefined);
+    environment.emitWorkspace("active-leaf-change");
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(environment.wakeLock.release).toHaveBeenCalled();
+    expect(environment.wakeLock.active).toBe(false);
+
+    strategy.disable();
+    environment.setFrontmatter({ "cook-mode": true });
+    environment.emitWorkspace("active-leaf-change");
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(environment.wakeLock.request).toHaveBeenCalledOnce();
+  });
+
   it("requires an active Markdown view for the editor strategy", async () => {
     const environment = createEnvironment();
     const strategy = new ActiveEditorViewStrategy(environment.plugin, environment.wakeLock);
@@ -151,5 +190,49 @@ describe("lock strategies", () => {
 
     await vi.advanceTimersByTimeAsync(1);
     expect(environment.wakeLock.request).toHaveBeenCalledOnce();
+  });
+
+  it("releases a lock that is granted after the window lost focus", async () => {
+    const environment = createEnvironment();
+    const { sentinel, release } = createSentinel();
+    let grant!: (sentinel: WakeLockSentinel) => void;
+    installWakeLockApi(vi.fn(() => new Promise<WakeLockSentinel>(resolve => { grant = resolve; })));
+    const strategy = new SimpleStrategy(environment.plugin, new ScreenWakeLock());
+    strategy.enable();
+    await vi.advanceTimersByTimeAsync(100);
+
+    window.dispatchEvent(new Event("blur"));
+    grant(sentinel);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(release).toHaveBeenCalledOnce();
+    strategy.disable();
+  });
+
+  it("cancels a pending typing request when typing resumes and holds a lock after the next delay", async () => {
+    const environment = createEnvironment();
+    environment.setActiveView(true);
+    const outdated = createSentinel();
+    const current = createSentinel();
+    const grants: ((sentinel: WakeLockSentinel) => void)[] = [];
+    installWakeLockApi(vi.fn(() => new Promise<WakeLockSentinel>(resolve => grants.push(resolve))));
+    const wakeLock = new ScreenWakeLock();
+    const strategy = new EditorTypingStrategy(environment.plugin, wakeLock, 0.5);
+    strategy.enable();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(grants).toHaveLength(1);
+
+    environment.emitWorkspace("editor-change");
+    await vi.advanceTimersByTimeAsync(100);
+    grants[0]?.(outdated.sentinel);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outdated.release).toHaveBeenCalledOnce();
+    expect(wakeLock.active).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(500);
+    grants[1]?.(current.sentinel);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wakeLock.active).toBe(true);
+    strategy.disable();
   });
 });

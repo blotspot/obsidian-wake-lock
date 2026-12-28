@@ -7,6 +7,7 @@ export default defineConfig({
       obsidian: resolve(process.cwd(), "tests/mocks/obsidian.ts"),
       commands: resolve(process.cwd(), "src/commands"),
       settings: resolve(process.cwd(), "src/settings.ts"),
+      ui: resolve(process.cwd(), "src/ui"),
       utils: resolve(process.cwd(), "src/utils"),
     },
   },
@@ -15,5 +16,11 @@ export default defineConfig({
     setupFiles: ["./tests/setup.ts"],
     clearMocks: true,
     restoreMocks: true,
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.d.ts"],
+      reporter: ["text"],
+    },
   },
 });

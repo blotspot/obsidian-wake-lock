@@ -172,6 +172,7 @@ export class WakeLockPluginSettings extends SettingsEventTarget {
   async reloadSettings() {
     const _data = Object.assign({}, this.data, (await this.context.loadData()) as WakeLockPluginSettingsData);
     this.isActive = _data.isActive;
+    this.rememberOnStartUp = _data.rememberOnStartUp;
     this.showInStatusBar = _data.showInStatusBar;
     this.showNotifications = _data.showNotifications;
     this.strategy = _data.strategy;

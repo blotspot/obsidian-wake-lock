@@ -96,10 +96,8 @@ export class SimpleStrategy extends LockStrategy {
 
   protected async releaseWakeLock() {
     this.requestWakeLock.cancel();
-    if (this.wakeLock.active) {
-      Log.d(`Wake lock release triggered by ${this.typeName}.`);
-      await this.wakeLock.release();
-    }
+    Log.d(`Wake lock release triggered by ${this.typeName}.`);
+    await this.wakeLock.release();
   }
 
   protected enableChangeWatchers() {
@@ -154,11 +152,13 @@ export class FrontmatterStrategy extends SimpleStrategy {
   protected enableChangeWatchers(): void {
     super.enableChangeWatchers();
     this.plugin.registerEvent(this.app.metadataCache.on("changed", this.onMetadataCacheChange));
+    this.plugin.registerEvent(this.app.workspace.on("active-leaf-change", this.onActiveLeafChange));
   }
 
   protected disableChangeWatchers(): void {
     super.disableChangeWatchers();
     this.app.metadataCache.off("changed", this.onMetadataCacheChange);
+    this.app.workspace.off("active-leaf-change", this.onActiveLeafChange);
   }
 
   protected allowRequest() {
@@ -172,6 +172,11 @@ export class FrontmatterStrategy extends SimpleStrategy {
 
   private onMetadataCacheChange = () => {
     Log.d(`Window(${getFocusedTarget(this.app)}) focused. Metadata cache changed, testing wake lock strategy...`);
+    this.requestWakeLock();
+  }
+
+  private onActiveLeafChange = () => {
+    Log.d(`Window(${getFocusedTarget(this.app)}) focused. Active leaf changed, testing wake lock strategy...`);
     this.requestWakeLock();
   }
 }

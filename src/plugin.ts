@@ -7,6 +7,7 @@ import { APP_DISPLAY_NAME, APP_ICON, APP_NAME } from "utils/constants";
 import { Log } from "utils/helper";
 
 export default class WakeLockPlugin extends Plugin {
+  /** Unset until loaded, and never set when wake locks are not supported. */
   settings!: WakeLockPluginSettings;
   private statusBarItem: WakeLockStatusBarItem | undefined;
   private _wakeLockStrategy: LockStrategy | undefined;
@@ -36,11 +37,11 @@ export default class WakeLockPlugin extends Plugin {
   }
 
   onunload() {
-    this.disableWakeLock();
+    if (this.settings) this.disableWakeLock();
   }
 
   onExternalSettingsChange() {
-    void this.settings.reloadSettings();
+    if (this.settings) void this.settings.reloadSettings();
   }
 
   private enableWakeLock() {
