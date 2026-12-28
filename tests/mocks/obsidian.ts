@@ -51,14 +51,10 @@ export class Component {
   }
 }
 
-export class Plugin {
-  constructor(public app: App, public manifest: PluginManifest) { }
-
-  onunload() { }
-
-  /** Like Obsidian, runs `onunload()` even when called from inside `onload()`. */
-  unload() {
-    this.onunload();
+/** Unlike in Obsidian, `load()` doesn't call `onload()`, so tests can await it themselves. */
+export class Plugin extends Component {
+  constructor(public app: App, public manifest: PluginManifest) {
+    super();
   }
 
   addCommand() { }
@@ -80,15 +76,19 @@ export class Plugin {
   }
 
   async saveData() { }
-
-  registerEvent() { }
-
-  registerDomEvent() { }
 }
 
 export class MarkdownView { }
 
-export class PluginSettingTab { }
+export class PluginSettingTab {
+  containerEl = document.createElement("div");
+
+  constructor(public app: App) { }
+
+  update() { }
+
+  refreshDomState() { }
+}
 
 export class ExtraButtonComponent { }
 

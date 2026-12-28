@@ -40,8 +40,8 @@ export default class WakeLockPlugin extends Plugin {
     if (this.settings) this.disableWakeLock();
   }
 
-  onExternalSettingsChange() {
-    if (this.settings) void this.settings.reloadSettings();
+  async onExternalSettingsChange() {
+    if (this.settings) await this.settings.reloadSettings();
   }
 
   private enableWakeLock() {
@@ -71,12 +71,7 @@ export default class WakeLockPlugin extends Plugin {
         <path d="M20,7l0,3c0,0.552 -0.448,1 -1,1l-6,0c-0.552,0 -1,-0.448 -1,-1l0,-3c0,-0.552 0.448,-1 1,-1l6,0c0.552,0 1,0.448 1,1Z"/>
       </g>`
     );
-    const settings = await WakeLockPluginSettings.load(this);
-    if (!settings.rememberOnStartUp) {
-      settings.isActive = false; // ensure wake lock is not active on start-up
-    }
-
-    return settings;
+    return WakeLockPluginSettings.load(this);
   }
 
   private initWakeLock() {
@@ -97,13 +92,16 @@ export default class WakeLockPlugin extends Plugin {
       else this.statusBarItem?.disabled();
     });
 
-    this.settings.addEventListener("active", ev => {
+    this.settings.addEventListener("isActive", ev => {
       if (ev.detail.isActive) this.enableWakeLock();
       else this.disableWakeLock();
     });
     this.settings.addEventListener("showInStatusBar", ev => this.statusBarItem?.setVisible(ev.detail.showInStatusBar));
     this.settings.addEventListener("strategy", ev => { selectStrategy(ev.detail.strategy) });
-    this.settings.addEventListener("wakeLockDelay", ev => { selectStrategy(ev.detail.strategy) });
+    this.settings.addEventListener("wakeLockDelay", ev => {
+      // The other strategies ignore the delay, and a rebuild would briefly release their lock.
+      if (ev.detail.strategy === Strategy.EditorTyping) selectStrategy(ev.detail.strategy);
+    });
 
     this.app.workspace.onLayoutReady(() => {
       if (this.settings.isActive) this.lockStrategy?.enable();
@@ -120,7 +118,7 @@ export default class WakeLockPlugin extends Plugin {
     });
     const switchStrategy = (strategy: Strategy) => {
       this.notice("Switch to " + strategy + " strategy");
-      this.settings.strategy = strategy;
+      void this.settings.update("strategy", strategy);
     }
     this.addCommand({
       id: "switch-simple-strategy",
@@ -166,7 +164,7 @@ export default class WakeLockPlugin extends Plugin {
   }
 
   private toggleIsActive = () => {
-    this.settings.isActive = !this.settings.isActive;
+    void this.settings.update("isActive", !this.settings.isActive);
   };
 
   private notice(notice: string) {

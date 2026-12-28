@@ -2,13 +2,8 @@ import { App, ExtraButtonComponent, Platform, Plugin, PluginSettingTab, SettingD
 import { APP_DISPLAY_NAME, APP_ICON, APP_ID } from "utils/constants";
 import { Log } from "utils/helper";
 
-interface SettingsEventMap {
-  active: CustomEvent<WakeLockPluginSettingsData>;
-  showInStatusBar: CustomEvent<WakeLockPluginSettingsData>;
-  strategy: CustomEvent<WakeLockPluginSettingsData>;
-  wakeLockDelay: CustomEvent<WakeLockPluginSettingsData>;
-  rememberOnStartUp: CustomEvent<WakeLockPluginSettingsData>;
-}
+/** Each event is named after the setting that changed; `change` follows once per update or reload. */
+type SettingsEventMap = Record<SettingKey | "change", CustomEvent<WakeLockPluginSettingsData>>;
 
 class SettingsEventTarget extends EventTarget {
   addEventListener<K extends keyof SettingsEventMap>(
@@ -29,17 +24,15 @@ class SettingsEventTarget extends EventTarget {
 export class WakeLockPluginSettings extends SettingsEventTarget {
   private context: Plugin;
   private data!: WakeLockPluginSettingsData;
-
-  private static handler: WakeLockPluginSettings | null = null;
+  /** `isActive` as last read from or written to `data.json`. Differs from `data.isActive` after a start-up reset. */
+  private storedIsActive!: boolean;
 
   static async load(context: Plugin) {
-    if (!this.handler) {
-      this.handler = new WakeLockPluginSettings(context);
-      await this.handler.loadSettings();
-      Log.devMode = this.handler.data.devMode;
-      context.addSettingTab(new WakeLockSettingsTab(context.app, context, this.handler));
-    }
-    return this.handler;
+    const settings = new WakeLockPluginSettings(context);
+    await settings.loadSettings();
+    Log.devMode = settings.data.devMode;
+    context.addSettingTab(new WakeLockSettingsTab(context.app, context, settings));
+    return settings;
   }
 
   private constructor(context: Plugin) {
@@ -51,139 +44,80 @@ export class WakeLockPluginSettings extends SettingsEventTarget {
     return this.data.isActive;
   }
 
-  set isActive(isActive: boolean) {
-    if (this.data.isActive !== isActive) {
-      void this.updateIsActive(isActive);
-    }
-  }
-
   get rememberOnStartUp(): boolean {
     return this.data.rememberOnStartUp;
-  }
-
-  set rememberOnStartUp(rememberOnStartUp: boolean) {
-    if (this.data.rememberOnStartUp !== rememberOnStartUp) {
-      void this.updateRememberOnStartup(rememberOnStartUp);
-    }
   }
 
   get showInStatusBar(): boolean {
     return this.data.showInStatusBar;
   }
 
-  set showInStatusBar(showInStatusBar: boolean) {
-    if (this.data.showInStatusBar !== showInStatusBar) {
-      void this.updateShowInStatusbar(showInStatusBar);
-    }
-  }
-
   get strategy(): Strategy {
     return this.data.strategy;
-  }
-
-  set strategy(strategy: Strategy) {
-    if (this.data.strategy !== strategy) {
-      void this.updateStrategy(strategy);
-    }
   }
 
   get wakeLockDelay(): number {
     return this.data.wakeLockDelay;
   }
 
-  set wakeLockDelay(delay: number) {
-    if (this.data.wakeLockDelay !== delay) {
-      void this.updateWakeLockDelay(delay);
-    }
-  }
-
   get showNotifications(): boolean {
     return this.data.showNotifications;
-  }
-
-  set showNotifications(showNotifications: boolean) {
-    if (this.data.showNotifications !== showNotifications) {
-      void this.updateShowNotifications(showNotifications);
-    }
   }
 
   get devMode(): boolean {
     return this.data.devMode;
   }
 
-  set devMode(devMode: boolean) {
-    if (this.data.devMode !== devMode) {
-      void this.updateDevMode(devMode);
+  /**
+   * Changes one setting; does nothing if the value stays the same. Listeners have already run when this returns.
+   * The promise resolves once the change is saved.
+   */
+  async update<K extends SettingKey>(key: K, value: WakeLockPluginSettingsData[K]) {
+    if (this.data[key] === value) return;
+    this.data[key] = value;
+    this.notify([key]);
+    await this.save();
+  }
+
+  /** Announces changed settings: one event per key, in the given order, then `change`. Without keys, no event. */
+  private notify(keys: SettingKey[]) {
+    Log.devMode = this.data.devMode;
+    if (keys.length === 0) return;
+    for (const type of [...keys, "change"]) {
+      this.dispatchEvent(new CustomEvent(type, { detail: this.data }));
     }
   }
 
-  private customEvent(eventName: string) {
-    this.dispatchEvent(new CustomEvent(eventName, { detail: this.data }));
-  }
-
-  private async updateIsActive(isActive: boolean) {
-    this.data.isActive = isActive;
-    await this.save();
-    this.customEvent("active");
-  }
-
-  private async updateRememberOnStartup(rememberOnStartUp: boolean) {
-    this.data.rememberOnStartUp = rememberOnStartUp;
-    await this.save();
-    this.customEvent("rememberOnStartUp");
-  }
-
-  private async updateShowNotifications(showNotifications: boolean) {
-    this.data.showNotifications = showNotifications;
-    await this.save();
-  }
-
-  private async updateShowInStatusbar(showInStatusBar: boolean) {
-    this.data.showInStatusBar = showInStatusBar;
-    await this.save();
-    this.customEvent("showInStatusBar");
-  }
-
-  private async updateStrategy(strategy: Strategy) {
-    this.data.strategy = strategy;
-    await this.save();
-    this.customEvent("strategy");
-  }
-
-  private async updateWakeLockDelay(delay: number) {
-    this.data.wakeLockDelay = delay;
-    await this.save();
-    this.customEvent("wakeLockDelay");
-  }
-
-  private async updateDevMode(devMode: boolean) {
-    this.data.devMode = devMode;
-    await this.save();
-    Log.devMode = devMode;
+  /**
+   * Load settings on start-up. Unless it is remembered, `isActive` is reset in memory only: saving the reset
+   * could switch Cook Mode off on a synced device.
+   */
+  private async loadSettings() {
+    this.data = parseSettings(await this.context.loadData(), DEFAULT_SETTINGS);
+    this.storedIsActive = this.data.isActive;
+    if (!this.data.rememberOnStartUp) this.data.isActive = false;
   }
 
   /**
-   * Load settings on start-up.
+   * Applies an external change of `data.json`. Listeners run after all values are replaced; nothing is saved.
+   * `isActive` only changes if its value in the file did, so a value left from an earlier session has no effect.
    */
-  private async loadSettings() {
-    this.data = Object.assign({}, DEFAULT_SETTINGS, (await this.context.loadData()) as WakeLockPluginSettingsData);
-  }
-
   async reloadSettings() {
-    const _data = Object.assign({}, this.data, (await this.context.loadData()) as WakeLockPluginSettingsData);
-    this.isActive = _data.isActive;
-    this.rememberOnStartUp = _data.rememberOnStartUp;
-    this.showInStatusBar = _data.showInStatusBar;
-    this.showNotifications = _data.showNotifications;
-    this.strategy = _data.strategy;
-    this.wakeLockDelay = _data.wakeLockDelay;
-    this.devMode = _data.devMode;
+    const raw: unknown = await this.context.loadData();
+    const next = parseSettings(raw, { ...this.data, isActive: this.storedIsActive });
+    const storedIsActive = next.isActive;
+    if (storedIsActive === this.storedIsActive) next.isActive = this.data.isActive;
+    this.storedIsActive = storedIsActive;
+    const changed = SETTING_KEYS.filter(key => next[key] !== this.data[key]);
+    this.data = next;
+    this.notify(changed);
   }
 
   /**
    * save current settings
    */
   private async save() {
+    this.storedIsActive = this.data.isActive;
     await this.context.saveData(this.data);
   }
 }
@@ -206,7 +140,7 @@ export enum Strategy {
 }
 
 export const DEFAULT_SETTINGS: WakeLockPluginSettingsData = {
-  isActive: true,
+  isActive: false,
   rememberOnStartUp: false,
   showNotifications: true,
   showInStatusBar: Platform.isDesktop,
@@ -215,17 +149,83 @@ export const DEFAULT_SETTINGS: WakeLockPluginSettingsData = {
   wakeLockDelay: 5,
 };
 
+type SettingKey = keyof WakeLockPluginSettingsData;
+
+// `isActive` must stay first, because a reload notifies in this order. The plugin only disables a replaced
+// strategy while `isActive` is true, so notifying `strategy` first when Cook Mode is turned off as well
+// would leave the old strategy's focus listeners attached.
+const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as SettingKey[];
+
+/** Limits of `wakeLockDelay` in seconds. */
+const MIN_DELAY = 0.5;
+const MAX_DELAY = 10;
+
+const isBoolean = (value: unknown) => typeof value === "boolean";
+
+const VALIDATORS: Record<SettingKey, (value: unknown) => boolean> = {
+  isActive: isBoolean,
+  rememberOnStartUp: isBoolean,
+  showNotifications: isBoolean,
+  showInStatusBar: isBoolean,
+  devMode: isBoolean,
+  strategy: value => Object.values(Strategy).includes(value as Strategy),
+  wakeLockDelay: value => Number.isFinite(value),
+};
+
+/**
+ * Returns the settings in `raw`, the content of `data.json`. Missing or invalid values come from `fallback`,
+ * and an out-of-range `wakeLockDelay` is clamped. Unknown keys are kept, so that an older plugin version
+ * doesn't delete the settings of a newer one.
+ */
+function parseSettings(raw: unknown, fallback: WakeLockPluginSettingsData): WakeLockPluginSettingsData {
+  const valid: Partial<WakeLockPluginSettingsData> = Object.assign({}, raw);
+  for (const key of SETTING_KEYS) {
+    if (!VALIDATORS[key](valid[key])) delete valid[key];
+  }
+  const settings = { ...fallback, ...valid };
+  settings.wakeLockDelay = Math.min(Math.max(settings.wakeLockDelay, MIN_DELAY), MAX_DELAY);
+  return settings;
+}
+
 export class WakeLockSettingsTab extends PluginSettingTab {
   settings: WakeLockPluginSettings;
+  /** True while the tab itself changes a setting. */
+  private ownChange = false;
 
   public icon = APP_ICON;
 
   constructor(app: App, plugin: Plugin, settings: WakeLockPluginSettings) {
     super(app, plugin);
     this.settings = settings;
+    settings.addEventListener("change", () => {
+      // A refresh would move the focus away from the control in use.
+      if (!this.ownChange) this.refreshAfterOutsideChange();
+    });
   }
 
-  getSettingDefinitions(): SettingDefinitionItem[] {
+  /** Shows the current settings after a change made outside the tab. */
+  private refreshAfterOutsideChange() {
+    // `update()` doesn't redraw a focused control, to protect a slider being dragged. A clicked toggle keeps the
+    // focus when the user moves to another window and would stay outdated, so drop the focus there.
+    const doc = this.containerEl.ownerDocument;
+    if (!doc.hasFocus() && this.containerEl.contains(doc.activeElement)) {
+      (doc.activeElement as HTMLElement).blur();
+    }
+    this.update();
+  }
+
+  getControlValue(key: string) {
+    return this.settings[key as SettingKey];
+  }
+
+  setControlValue(key: string, value: unknown) {
+    this.ownChange = true;
+    const saved = this.settings.update(key as SettingKey, value as WakeLockPluginSettingsData[SettingKey]);
+    this.ownChange = false; // the events have already fired, only the save is pending
+    return saved;
+  }
+
+  getSettingDefinitions(): SettingDefinitionItem<SettingKey>[] {
     const strategyDesc = createFragment();
 
     strategyDesc.createEl("p").setText("Choose the strategy at which " + APP_DISPLAY_NAME + " is invoked.");
@@ -296,8 +296,7 @@ export class WakeLockSettingsTab extends PluginSettingTab {
                     .addOption(Strategy.EditorTyping, "Editor typing")
                     .setValue(this.settings.strategy)
                     .onChange(value => {
-                      const strategy = value as Strategy;
-                      this.settings.strategy = strategy;
+                      void this.setControlValue("strategy", value);
                       this.refreshDomState();
                     })
                 );
@@ -310,8 +309,8 @@ export class WakeLockSettingsTab extends PluginSettingTab {
             control: {
               type: "slider",
               key: "wakeLockDelay",
-              min: 0.5,
-              max: 10,
+              min: MIN_DELAY,
+              max: MAX_DELAY,
               step: 0.25,
             }
           }
