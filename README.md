@@ -1,48 +1,69 @@
 [![GitHub Release](https://img.shields.io/github/v/release/blotspot/obsidian-wake-lock?sort=semver)](https://github.com/blotspot/obsidian-wake-lock/releases/latest) [![GitHub Release](https://img.shields.io/github/v/release/blotspot/obsidian-wake-lock?include_prereleases&label=latest)](https://github.com/blotspot/obsidian-wake-lock/releases) [![License](https://img.shields.io/badge/license-GPL--3.0-purple.svg)](https://opensource.org/license/gpl-3-0)
 
-# Cook Mode (Screen WakeLock) Plugin
+# Cook Mode
 
 A plugin for [Obsidian](https://obsidian.md) that ensures your screen stays awake while using the app. It leverages the [Screen Wake Lock API](https://www.w3.org/TR/screen-wake-lock/) to prevent your screen from going dark without interaction, making it ideal for long reading, writing or brainstorming sessions, or for using Obsidian as a cook book.
 
 ## Features
 
-- **Keeps the display awake** while Obsidian is in the foreground.
-- **Simple and lightweight** implementation with minimal impact on performance.
-- **Multiple activation strategies**:
-  - Always On: Keeps the screen awake as long as Obsidian is open.
-  - Frontmatter: Control activation per file.
-  - Editor Focus: Activates only when the editor is in focus.
-  - Editor Typing: Activates after five seconds of inactivity (while in the editor).
-- **Customizable settings**:
-  - Enable or disable the plugin with a toggle.
-  - Choose your preferred activation strategy.
-  - Show or hide the WakeLock status in the status bar.
-  - Enable or disable notifications for WakeLock events.
-  - Developer mode for debugging.
+- **Keeps the display awake** while Cook Mode is on and Obsidian is in the foreground.
+- **Multiple activation strategies** (see [Activation Strategies](#activation-strategies)):
+  - **Always on**: Keeps the screen awake while the Obsidian window has focus.
+  - **Frontmatter**: Control activation per note.
+  - **Editor focus**: Keeps the screen awake while a Markdown note is active.
+  - **Editor typing**: Like **Editor focus**, but only after you pause typing.
 - **Cross-platform support**: Works on desktop and mobile platforms (with some limitations on iOS).
-- **Hotkey and command palette integration** for quick toggling.
-- **Status bar integration**: Displays the current WakeLock state.
+- **Ribbon icon, hotkey and command palette integration** for quick toggling.
+- **Status bar integration** (desktop): Displays the current Cook Mode state.
 
 ## Usage
 
-Once the plugin is enabled, it will automatically keep your screen awake whenever Obsidian is in the foreground. A successful wake lock is indicated by a "Cook Mode on." notification.
+1. Enable the plugin.
+2. Turn Cook Mode on with the **Cook Mode: Toggle** command.
+3. When the screen wake lock is acquired, a "WakeLock on. Start cooking!" notification appears (if **Show notifications** is on). With the default **Always on** strategy this happens right away.
 
-You can toggle the functionality through:
+**Remember on start-up** is off by default, so Cook Mode is off each time Obsidian starts until you turn it on. Enable the setting to restore the last state instead.
 
+You can toggle Cook Mode through:
+
+- The ribbon icon (tooltip **Toggle Cook Mode**).
+- The command palette (**Cook Mode: Toggle**).
 - Hotkeys (configurable in Obsidian settings).
-- The command palette (`Toggle Cook Mode`).
-- The status bar icon (if enabled).
+- The status bar icon (desktop, if **Show in status bar** is on).
+- The **Use Cook Mode** setting.
+
+You can change the strategy in the settings or with these commands:
+
+- **Cook Mode: Switch to simple strategy (always on)**
+- **Cook Mode: Switch to frontmatter strategy (on when frontmatter key is set)**
+- **Cook Mode: Switch to active editor strategy (on when editor is active)**
+- **Cook Mode: Switch to editor typing strategy (on after a few seconds of typing inactivity)**
+- **Cook Mode: Switch between all available strategies**
 
 ### Activation Strategies
 
-- **Always On**: Keeps the screen awake as long as Obsidian is open.
+All strategies keep the screen awake only while Cook Mode is on and the main Obsidian window has focus. The lock is released when the window loses focus or is hidden.
+
+- **Always on** (default): Keeps the screen awake with no further conditions.
 - **Frontmatter**: Use `cook-mode: true` in the frontmatter definition to keep the screen awake while the file is active. The lock is released when you switch to a note without it, another view such as the graph, or a sidebar, and comes back when you return to a `cook-mode` note.
-- **Editor Focus**: Activates only when the editor is in focus.
-- **Editor Typing**: Activates after five seconds of inactivity (while in the editor).
+- **Editor focus**: Keeps the screen awake while a Markdown view is active. The cursor does not need to be in the editor.
+- **Editor typing**: Like **Editor focus**, but releases the lock while you type and acquires it again after the **Activation delay** passes without changes.
 
 **General rule:** The wake lock will release when entering the settings window and reapplied when the settings are exited.
 
+## Settings
+
+- **Use Cook Mode**: Turns Cook Mode on or off.
+- **Remember on start-up**: Restores the last on/off state when Obsidian starts. Default: off.
+- **Activation strategy**: **Always on**, **Frontmatter**, **Editor focus** or **Editor typing**. Default: **Always on**.
+- **Activation delay**: Seconds without typing before the lock is acquired, from 0.5 to 10. Shown only for **Editor typing**. Default: 5.
+- **Show in status bar**: Shows the Cook Mode state in the status bar. Default: on for desktop, off for mobile.
+- **Show notifications**: Shows notification messages about Cook Mode and wake lock events. Default: on.
+- **Developer mode**: Writes debug logs to the developer tools. Default: off.
+
 ## Compatibility
+
+Requires Obsidian 1.13.0 or later.
 
 See: [Browser Compatibility for the Wake Lock API](https://developer.mozilla.org/en-US/docs/Web/API/WakeLock#browser_compatibility).
 
@@ -55,12 +76,18 @@ Due to partial compatibility, the plugin may not work flawlessly on iOS devices.
 
 ## Installation
 
-### From Github
+### From Community plugins
 
-1. Download the latest release from the [releases page](https://github.com/blotspot/obsidian-wake-lock/releases).
-2. Unzip the downloaded file.
-3. Copy the folder to your Obsidian plugins directory (usually located at `.obsidian/plugins`).
-4. Enable the "Screen WakeLock" plugin from the Settings > Community Plugins menu in Obsidian.
+1. In Obsidian, open **Settings → Community plugins** and turn on community plugins if they are off.
+2. Select **Browse** and search for "Cook Mode".
+3. Select **Install**, then **Enable**.
+
+### From GitHub
+
+1. Open the [latest release](https://github.com/blotspot/obsidian-wake-lock/releases/latest).
+2. Download `main.js` and `manifest.json` (and `styles.css`, if the release lists it). Alternatively, download `plugin.zip` and unzip it; it contains the files without a folder.
+3. Put the files in `<vault>/.obsidian/plugins/screen-wake-lock/`. Create the folder if it does not exist.
+4. Reload Obsidian, then enable **Cook Mode** under **Settings → Community plugins**.
 
 ### As beta plugin (using BRAT)
 
@@ -73,8 +100,3 @@ Due to partial compatibility, the plugin may not work flawlessly on iOS devices.
 #### Updating
 
 Beta plugins can be updated using the command palette by running the command `Check for updates to all beta plugins and UPDATE`. Optionally, beta plugins can be configured to auto-update when starting Obsidian. This feature can be enabled in the BRAT plugin settings tab.
-
-## API Documentation
-
-- Obsidian API: [https://github.com/obsidianmd/obsidian-api](https://github.com/obsidianmd/obsidian-api)
-- Screen Wake Lock API: [https://www.w3.org/TR/screen-wake-lock/](https://www.w3.org/TR/screen-wake-lock/)
