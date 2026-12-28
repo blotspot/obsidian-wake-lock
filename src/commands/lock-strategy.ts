@@ -1,4 +1,4 @@
-import { App, debounce, Debouncer, MarkdownView, Plugin } from "obsidian";
+import { App, Component, debounce, Debouncer, MarkdownView, Plugin, WorkspaceWindow } from "obsidian";
 import { Strategy, WakeLockPluginSettingsData } from "settings";
 import { Log } from "utils/helper";
 import { ScreenWakeLock } from "./wake-lock";
@@ -61,10 +61,19 @@ function getFocusedTarget(app: App): FocusTarget {
   return "other";
 }
 
+interface WatchedWindow {
+  /** Owns the window's listeners. */
+  watcher: Component;
+  /** True if the last focus event since watching began was a blur. */
+  blurred: boolean;
+}
+
 /**
- * Always on.
+ * Always on, while the main window or a note pop-out has focus.
  */
 export class SimpleStrategy extends LockStrategy {
+  /** The main window and all note pop-outs. */
+  private windows = new Map<Window, WatchedWindow>();
 
   constructor(plugin: Plugin, wakeLock: ScreenWakeLock) {
     super(plugin, wakeLock);
@@ -101,23 +110,62 @@ export class SimpleStrategy extends LockStrategy {
   }
 
   protected enableChangeWatchers() {
-    this.plugin.registerDomEvent(activeDocument, "visibilitychange", this.onVisibilityChange);
-    this.plugin.registerDomEvent(window, "focus", this.onFocus);
-    this.plugin.registerDomEvent(window, "blur", this.onBlur);
+    this.watchWindow(window);
+    // Braces matter: iteration stops when the callback returns a truthy value.
+    this.app.workspace.iterateAllLeaves(leaf => { this.watchWindow(leaf.getContainer().win); });
+    this.plugin.registerEvent(this.app.workspace.on("window-open", this.onWindowOpen));
+    this.plugin.registerEvent(this.app.workspace.on("window-close", this.onWindowClose));
   }
 
   protected disableChangeWatchers() {
-    activeDocument.removeEventListener("visibilitychange", this.onVisibilityChange);
-    window.removeEventListener("focus", this.onFocus);
-    window.removeEventListener("blur", this.onBlur);
+    this.app.workspace.off("window-open", this.onWindowOpen);
+    this.app.workspace.off("window-close", this.onWindowClose);
+    [...this.windows.keys()].forEach(win => this.unwatchWindow(win));
   }
 
   protected allowRequest() {
-    return window.document.hasFocus();
+    // The lock belongs to the main window, so the browser only grants it while that window is visible.
+    return window.document.visibilityState === "visible"
+      // hasFocus() alone is not enough: it stays true when an embed takes focus, which blurs the window,
+      // and no further event fires when focus then leaves Obsidian.
+      && [...this.windows].some(([win, { blurred }]) => !blurred && win.document.hasFocus());
   }
 
+  private watchWindow(win: Window) {
+    if (this.windows.has(win)) return;
+    const watcher = this.plugin.addChild(new Component());
+    const watched: WatchedWindow = { watcher, blurred: false };
+    watcher.registerDomEvent(win, "focus", () => {
+      watched.blurred = false;
+      this.onFocus();
+    });
+    watcher.registerDomEvent(win, "blur", () => {
+      watched.blurred = true;
+      this.onBlur();
+    });
+    if (win === window) watcher.registerDomEvent(window.document, "visibilitychange", this.onVisibilityChange);
+    this.windows.set(win, watched);
+  }
+
+  private unwatchWindow(win: Window) {
+    const watched = this.windows.get(win);
+    if (!watched) return;
+    this.plugin.removeChild(watched.watcher);
+    this.windows.delete(win);
+  }
+
+  private onWindowOpen = (_: WorkspaceWindow, win: Window) => {
+    this.watchWindow(win);
+  };
+
+  private onWindowClose = (_: WorkspaceWindow, win: Window) => {
+    Log.d("Note window closed, testing wake lock strategy...");
+    this.unwatchWindow(win);
+    this.requestWakeLock();
+  };
+
   private onVisibilityChange = () => {
-    if (activeDocument.visibilityState === "visible") {
+    if (window.document.visibilityState === "visible") {
       Log.d(`Window(${getFocusedTarget(this.app)}) focused. Document is visible, testing wake lock strategy...`);
       this.requestWakeLock();
     } else {
@@ -133,7 +181,12 @@ export class SimpleStrategy extends LockStrategy {
 
   private onBlur = () => {
     Log.d(`Window lost focus. (new target: Window(${getFocusedTarget(this.app)})`);
-    void this.releaseWakeLock();
+    if (this.windows.size > 1) {
+      // Focus may be moving to another note window, so let the debounced check decide.
+      this.requestWakeLock();
+    } else {
+      void this.releaseWakeLock();
+    }
   }
 }
 
