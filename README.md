@@ -63,6 +63,12 @@ Don't minimize the main window while you use a pop-out. If you do, the lock is r
 - **Show notifications**: Shows notification messages about Cook Mode and wake lock events. Default: on.
 - **Developer mode**: Writes debug logs to the developer tools. Default: off.
 
+## Disclosure
+
+**Network use: none.** Cook Mode makes no network requests, collects no data and has no telemetry.
+
+Automated code scans may report the plugin's `wakeLock.request()` calls as network requests. They are calls to the [Screen Wake Lock API](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API), which asks your device to keep the screen on. This happens entirely on your device, and nothing is sent anywhere.
+
 ## Compatibility
 
 Requires Obsidian 1.13.0 or later.
