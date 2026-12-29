@@ -61,6 +61,12 @@ function getFocusedTarget(app: App): FocusTarget {
   return "other";
 }
 
+/** Tests if settings are open as a modal inside `win`, rather than in their own window. */
+function hasSettingsModal(win: Window): boolean {
+  // Without the parent, this would also match a sidebar button.
+  return !!win.document.querySelector(".modal-container > .mod-settings");
+}
+
 interface WatchedWindow {
   /** Owns the window's listeners. */
   watcher: Component;
@@ -69,7 +75,7 @@ interface WatchedWindow {
 }
 
 /**
- * Always on, while the main window or a note pop-out has focus.
+ * Always on, while the main window or a note pop-out has focus and doesn't show the settings modal.
  */
 export class SimpleStrategy extends LockStrategy {
   /** The main window and all note pop-outs. */
@@ -128,7 +134,7 @@ export class SimpleStrategy extends LockStrategy {
     return window.document.visibilityState === "visible"
       // hasFocus() alone is not enough: it stays true when an embed takes focus, which blurs the window,
       // and no further event fires when focus then leaves Obsidian.
-      && [...this.windows].some(([win, { blurred }]) => !blurred && win.document.hasFocus());
+      && [...this.windows].some(([win, { blurred }]) => !blurred && win.document.hasFocus() && !hasSettingsModal(win));
   }
 
   private watchWindow(win: Window) {
@@ -144,7 +150,22 @@ export class SimpleStrategy extends LockStrategy {
       this.onBlur();
     });
     if (win === window) watcher.registerDomEvent(window.document, "visibilitychange", this.onVisibilityChange);
+    this.watchSettingsModal(win, watcher);
     this.windows.set(win, watched);
+  }
+
+  /** Focus events miss the settings modal (used on mobile, for example), because focus stays in the same window. */
+  private watchSettingsModal(win: Window, watcher: Component) {
+    let open = hasSettingsModal(win);
+    const observer = new MutationObserver(() => {
+      // Notices, menus and other modals also change the body. Reacting to them would restart the typing delay.
+      if (hasSettingsModal(win) === open) return;
+      open = !open;
+      Log.d(`Settings modal ${open ? "opened" : "closed"}, testing wake lock strategy...`);
+      this.requestWakeLock();
+    });
+    observer.observe(win.document.body, { childList: true });
+    watcher.register(() => observer.disconnect());
   }
 
   private unwatchWindow(win: Window) {

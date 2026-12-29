@@ -43,6 +43,10 @@ export class Component {
     return child;
   }
 
+  register(cleanup: () => void) {
+    this.cleanups.push(cleanup);
+  }
+
   registerEvent() { }
 
   registerDomEvent(target: EventTarget, type: string, listener: EventListener) {

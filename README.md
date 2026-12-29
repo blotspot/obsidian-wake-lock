@@ -6,7 +6,7 @@ A plugin for [Obsidian](https://obsidian.md) that ensures your screen stays awak
 
 ## Features
 
-- **Keeps the display awake** while Cook Mode is on and a note window (the main window or a pop-out) has focus.
+- **Keeps the display awake** while Cook Mode is on and a note window (the main window or a pop-out) has focus. The lock is released while you are in the settings.
 - **Multiple activation strategies** (see [Activation Strategies](#activation-strategies)):
   - **Always on**: Keeps the screen awake while a note window has focus.
   - **Frontmatter**: Control activation per note.
@@ -49,7 +49,7 @@ All strategies keep the screen awake only while Cook Mode is on and a note windo
 - **Editor focus**: Keeps the screen awake while a Markdown view is active. The cursor does not need to be in the editor.
 - **Editor typing**: Like **Editor focus**, but releases the lock while you type and acquires it again after the **Activation delay** passes without changes. Switching notes or windows, or closing a pop-out, restarts the delay.
 
-In current desktop versions of Obsidian, settings open in their own window by default. The lock is released while that window has focus and comes back when a note window has focus again. If you turn **Open settings in new window** off, settings open inside the focused note window and the lock stays on.
+The lock is also released while you are in the settings. On mobile, or on desktop with **Open settings in new window** off, settings open inside the note window, and the lock comes back when you close them. In current desktop versions of Obsidian, settings open in their own window by default: the lock is released while that window has focus and comes back when a note window has focus again. With **Editor typing**, the lock comes back after the **Activation delay**.
 
 Don't minimize the main window while you use a pop-out. If you do, the lock is released and isn't requested again until the main window is visible.
 

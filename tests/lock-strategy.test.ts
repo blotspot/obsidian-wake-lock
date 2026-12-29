@@ -81,7 +81,9 @@ function createEnvironment() {
     /** Adds a note pop-out without announcing it, as if it had been opened before the strategy was enabled. */
     addPopout() {
       const popout = new EventTarget() as Window;
-      Object.defineProperty(popout, "document", { value: { hasFocus: () => focusedWindow === popout, get activeElement() { return null; } } });
+      const popoutDocument = document.implementation.createHTMLDocument();
+      popoutDocument.hasFocus = () => focusedWindow === popout;
+      Object.defineProperty(popout, "document", { value: popoutDocument });
       popouts.add(popout);
       return popout;
     },
@@ -125,6 +127,25 @@ function setVisibility(value: DocumentVisibilityState) {
   Object.defineProperty(document, "visibilityState", { configurable: true, value });
 }
 
+/**
+ * Adds an element with one child to the body of `win`, and lets mutation observers run.
+ * @returns a function that removes the element again
+ */
+async function addToBody(className: string, childClassName: string, win: Window = window) {
+  const element = win.document.createElement("div");
+  element.className = className;
+  element.appendChild(win.document.createElement("div")).className = childClassName;
+  win.document.body.appendChild(element);
+  await vi.advanceTimersByTimeAsync(0);
+  return async () => {
+    element.remove();
+    await vi.advanceTimersByTimeAsync(0);
+  };
+}
+
+/** Opens settings as a modal in `win`, like Obsidian does on mobile. */
+const openSettings = (win?: Window) => addToBody("modal-container", "modal mod-settings", win);
+
 beforeEach(() => {
   vi.useFakeTimers();
   setVisibility("visible");
@@ -132,6 +153,7 @@ beforeEach(() => {
 
 afterEach(() => {
   loadedPlugins.splice(0).forEach(plugin => plugin.unload());
+  document.body.replaceChildren();
   vi.useRealTimers();
   vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, "wakeLock");
@@ -590,5 +612,123 @@ describe("note pop-outs", () => {
     environment.moveFocus(popout);
     await vi.advanceTimersByTimeAsync(100);
     expect(environment.wakeLock.request).toHaveBeenCalledOnce();
+  });
+});
+
+describe("settings modal", () => {
+  const strategyNames = Object.keys(createStrategy) as StrategyName[];
+
+  function createCookModeEnvironment() {
+    const environment = createEnvironment();
+    environment.setActiveView(true);
+    environment.setFrontmatter({ "cook-mode": true });
+    return environment;
+  }
+
+  it.each(strategyNames)("%s releases the lock while settings are open", async name => {
+    const environment = createCookModeEnvironment();
+    createStrategy[name](environment).enable();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(environment.wakeLock.active).toBe(true);
+
+    const closeSettings = await openSettings();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(environment.wakeLock.active).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(environment.wakeLock.active).toBe(false);
+
+    await closeSettings();
+    await vi.advanceTimersByTimeAsync(name === "Editor typing" ? 599 : 99);
+    expect(environment.wakeLock.active).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(environment.wakeLock.active).toBe(true);
+  });
+
+  it.each(strategyNames)("%s waits for settings to close when enabled while they are open", async name => {
+    const environment = createCookModeEnvironment();
+    const closeSettings = await openSettings();
+    createStrategy[name](environment).enable();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(environment.wakeLock.request).not.toHaveBeenCalled();
+
+    await closeSettings();
+    await vi.advanceTimersByTimeAsync(600);
+
+    expect(environment.wakeLock.request).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a notice", "notice-container", "notice"],
+    ["another modal", "modal-container", "modal"],
+    ["a settings button outside a modal", "sidebar", "mod-settings"],
+  ])("ignores %s", async (_element, className, childClassName) => {
+    const environment = createCookModeEnvironment();
+    createStrategy["Editor typing"](environment).enable();
+    await vi.advanceTimersByTimeAsync(300);
+
+    const removeDuringDelay = await addToBody(className, childClassName);
+    await removeDuringDelay();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(environment.wakeLock.active).toBe(true);
+
+    vi.mocked(environment.wakeLock.release).mockClear();
+    const removeWhileLocked = await addToBody(className, childClassName);
+    await vi.advanceTimersByTimeAsync(600);
+    await removeWhileLocked();
+    await vi.advanceTimersByTimeAsync(600);
+
+    expect(environment.wakeLock.release).not.toHaveBeenCalled();
+    expect(environment.wakeLock.request).toHaveBeenCalledOnce();
+  });
+
+  it("releases the lock while settings are open in the focused pop-out", async () => {
+    const environment = createEnvironment();
+    createStrategy["Always on"](environment).enable();
+    const popout = environment.openPopout();
+    environment.moveFocus(popout);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(environment.wakeLock.active).toBe(true);
+
+    const closeSettings = await openSettings(popout);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(environment.wakeLock.active).toBe(false);
+
+    await closeSettings();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(environment.wakeLock.active).toBe(true);
+  });
+
+  it("holds the lock for a focused pop-out while settings are open in the main window", async () => {
+    const environment = createEnvironment();
+    createStrategy["Always on"](environment).enable();
+    const popout = environment.openPopout();
+    await openSettings();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(environment.wakeLock.active).toBe(false);
+
+    environment.moveFocus(popout);
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(environment.wakeLock.active).toBe(true);
+  });
+
+  it.each(["main window", "pop-out"])("ignores settings in the %s after disable", async location => {
+    const environment = createEnvironment();
+    const strategy = createStrategy["Always on"](environment);
+    strategy.enable();
+    const win = location === "pop-out" ? environment.openPopout() : window;
+    environment.moveFocus(win);
+    await vi.advanceTimersByTimeAsync(100);
+    strategy.disable();
+    vi.mocked(environment.wakeLock.request).mockClear();
+    vi.mocked(environment.wakeLock.release).mockClear();
+
+    const closeSettings = await openSettings(win);
+    await vi.advanceTimersByTimeAsync(100);
+    await closeSettings();
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(environment.wakeLock.request).not.toHaveBeenCalled();
+    expect(environment.wakeLock.release).not.toHaveBeenCalled();
   });
 });
